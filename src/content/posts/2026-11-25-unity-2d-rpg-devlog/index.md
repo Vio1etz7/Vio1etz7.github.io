@@ -2,7 +2,7 @@
 title: Unity 2D RPG 架构演进与开发日志
 image: "cover.jpg"
 published: 2026-11-25
-updated: 2026-11-27
+updated: 2026-11-29
 description: "记录 Unity 2D RPG 项目的开发日志"
 tags: [Unity, C#, 2D RPG, 架构设计, 开发日志]
 category: 游戏开发
@@ -10,6 +10,39 @@ draft: false
 ---
 
 > 本日志持续更新，记录 Unity 2D RPG 项目每节核心机制的**底层设计思想**与**全局因果时序图**（最新进度在最上方）。
+
+---
+
+## 2026-11-29 · 技能树解锁系统（前置依赖、互斥锁与动态富文本提示）
+
+> **核心思想**：**“数据依赖图 + 树级账房”**——每个节点只管声明自己的前置（`neededNodes`）与互斥（`conflictNodes`），技能点余额收归 `UI_SkillTree` 统一记账；Tooltip 从“读静态 SO”升级为“读运行时节点引用”，用 `StringBuilder` + 富文本实时着色每一项解锁条件。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Mouse as 玩家鼠标
+    participant Node as 节点: UI_TreeNode
+    participant Tree as 账房: UI_SkillTree
+    participant Conflict as 互斥节点: conflictNodes
+    participant Tip as 提示框: UI_SkillToolTip
+
+    Mouse->>Node: 1. 悬停 OnPointerEnter
+    Node->>Tip: 2. ShowToolTip(true, rect, this) 传入自身引用
+    alt 节点已被互斥锁定 (isLocked == true)
+        Tip->>Tip: 3a. 显示重要提示色 lockedSkillText
+    else 正常待解锁/已解锁
+        Tip->>Tree: 3b. EnoughSkillPoints(cost) 检查点数是否足够
+        Tip->>Tip: 4b. 遍历 neededNodes.isUnlocked & conflictNodes 用 StringBuilder 拼装富文本着色
+    end
+
+    Mouse->>Node: 5. 点击 OnPointerDown
+    Node->>Node: 6. CanBeUnlock() 校验: 未解锁且未锁定 + 点数够 + 前置全通 + 无互斥已解锁
+    alt 校验通过
+        Node->>Node: 7. isUnlocked = true & 点亮图标 (Color.white)
+        Node->>Tree: 8. RemoveSkillPoints(cost) 扣除技能点
+        Node->>Conflict: 9. LockConflictNodes() 将互斥节点标记为 isLocked = true
+    end
+```
 
 ---
 
