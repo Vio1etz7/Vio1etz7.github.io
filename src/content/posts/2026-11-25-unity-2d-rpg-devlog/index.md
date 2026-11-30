@@ -13,6 +13,38 @@ draft: false
 
 ---
 
+## 2026-11-30 (下) · 技能树开关集成与代码重构（章节收官）
+
+> **核心思想**：**“非激活查找 `GetComponentInChildren(true)` + 面板关闭防残影”**——用 `includeInactive = true` 解决默认隐藏面板的引用获取问题；开关切换时同步强制隐藏 `skillToolTip` 防止悬停弹窗残留；同时将 `GetColoredText` 上提至基类 `UI_ToolTip` 完成跨子类复用。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Player as 玩家按下快捷键
+    participant Input as PlayerInputSet
+    participant PlayerScript as Player.cs
+    participant UI as UI (总管中介)
+    participant Tree as UI_SkillTree (默认隐藏)
+    participant Node as UI_TreeNode (OnDisable)
+    participant Tip as UI_SkillToolTip
+
+    Note over UI,Tree: 初始化阶段 (Awake)
+    UI->>Tree: 1. GetComponentInChildren<UI_SkillTree>(true) 穿透隐藏状态获取引用
+    Tip->>Tree: 2. ui.GetComponentInChildren<UI_SkillTree>(true) 同理获取引用
+
+    Note over Player,Tip: 运行时切换开关
+    Player->>Input: 3. 触发 ToggleSkillTreeUI.performed
+    Input->>PlayerScript: 4. 回调触发 ui.ToggleSkillTreeUI()
+    UI->>UI: 5. skillTreeEnabled = !skillTreeEnabled
+    UI->>Tree: 6. SetActive(skillTreeEnabled) 显示或隐藏技能树
+    UI->>Tip: 7. ShowToolTip(false, null) 强制收起残留弹窗
+    opt 面板被关闭时
+        Tree-->>Node: 8. 触发 OnDisable() 复位锁定/已解锁节点颜色
+    end
+```
+
+---
+
 ## 2026-11-30 · 技能树最终修饰（连线递归点亮、渲染层级与互斥闪烁）
 
 > **核心思想**：**“中介者解耦 + 递归拓扑注入”**——`UI_SkillToolTip` 改经由 `UI` 中介者获取 `UI_SkillTree` 解除父子层级强绑定；`UI_SkillTree.Start()` 从根节点递归排版并把“父连线 Image”向下注入给子节点，同时用 `SetAsLastSibling()` 保证图标永远压在连线之上；点击锁死节点时用协程防抖触发红橙警示闪烁。
