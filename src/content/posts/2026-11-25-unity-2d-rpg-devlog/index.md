@@ -2,7 +2,7 @@
 title: Unity 2D RPG 架构演进与开发日志
 image: "cover.jpg"
 published: 2026-11-25
-updated: 2026-11-29
+updated: 2026-11-30
 description: "记录 Unity 2D RPG 项目的开发日志"
 tags: [Unity, C#, 2D RPG, 架构设计, 开发日志]
 category: 游戏开发
@@ -10,6 +10,37 @@ draft: false
 ---
 
 > 本日志持续更新，记录 Unity 2D RPG 项目每节核心机制的**底层设计思想**与**全局因果时序图**（最新进度在最上方）。
+
+---
+
+## 2026-11-30 · 技能树最终修饰（连线递归点亮、渲染层级与互斥闪烁）
+
+> **核心思想**：**“中介者解耦 + 递归拓扑注入”**——`UI_SkillToolTip` 改经由 `UI` 中介者获取 `UI_SkillTree` 解除父子层级强绑定；`UI_SkillTree.Start()` 从根节点递归排版并把“父连线 Image”向下注入给子节点，同时用 `SetAsLastSibling()` 保证图标永远压在连线之上；点击锁死节点时用协程防抖触发红橙警示闪烁。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Tree as UI_SkillTree (Start)
+    participant Handler as 父节点: UI_TreeConnectHandler
+    participant Conn as 线段: UI_TreeConnection
+    participant ChildHandler as 子节点: UI_TreeConnectHandler
+    participant Node as 子节点: UI_TreeNode
+    participant Tip as 提示框: UI_SkillToolTip
+
+    Note over Tree,ChildHandler: 游戏启动：递归排版 + 注入连线引用
+    Tree->>Handler: 1. UpdateAllConnections()
+    Handler->>Conn: 2. DirectionConnect(dir, len, rotation)
+    Handler->>ChildHandler: 3. setPosition() & SetConnectionImage(img)
+    Handler->>ChildHandler: 4. SetAsLastSibling() 确保节点图层压在连线上方
+    Handler->>ChildHandler: 5. 递归调用 UpdateAllConnections()
+
+    Note over Node,Tip: 运行时交互：解锁点亮连线 / 点击锁死节点警示
+    alt 满足条件并点击解锁
+        Node->>ChildHandler: 6a. UnlockConnectionImage(true) 点亮父连线为白色
+    else 节点已被互斥锁死 (isLocked)
+        Node->>Tip: 6b. LockedSkillEffect() 协程防抖，红橙交替闪烁 3 次
+    end
+```
 
 ---
 
