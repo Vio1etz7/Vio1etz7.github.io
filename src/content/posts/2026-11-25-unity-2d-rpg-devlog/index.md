@@ -2,7 +2,7 @@
 title: Unity 2D RPG 架构演进与开发日志
 image: "cover.jpg"
 published: 2026-11-25
-updated: 2026-11-30
+updated: 2026-12-01
 description: "记录 Unity 2D RPG 项目的开发日志"
 tags: [Unity, C#, 2D RPG, 架构设计, 开发日志]
 category: 游戏开发
@@ -10,6 +10,35 @@ draft: false
 ---
 
 > 本日志持续更新，记录 Unity 2D RPG 项目每节核心机制的**底层设计思想**与**全局因果时序图**（最新进度在最上方）。
+
+---
+
+## 2026-12-01 · 技能管理与冷却系统（时间戳冷却与 Skill_Base 基类）
+
+> **核心思想**：**“时间戳差值冷却（O(1) 零轮询）+ 技能管理器统一分发”**——`Skill_Base` 不在 `Update()` 里每帧减计时器，而是只记录 `lastTimeUsed = Time.time`，用 `Time.time < lastTimeUsed + cooldown` 按需判定，并在 `Awake()` 预扣一次 `cooldown` 确保开局技能即刻可用；`Player_SkillManager` 作为玩家技能中枢，供所有 `PlayerState` 统一查询与触发冷却。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Player as 玩家按下 Dash 键
+    participant State as PlayerState (Update)
+    participant Mgr as Player_SkillManager
+    participant Dash as Skill_Dash (继承 Skill_Base)
+    participant SM as StateMachine
+
+    Note over Dash: 游戏启动 Awake(): lastTimeUsed -= cooldown (确保开局不进 CD)
+
+    Player->>State: 1. Input.Player.Dash.WasPressedThisFrame()
+    State->>State: 2. 调用 CanDash()
+    State->>Dash: 3. skills.dash.CanUseSkill() -> OnCooldown()
+    alt Time.time < lastTimeUsed + cooldown (冷却中)
+        Dash-->>State: 返回 false，拦截冲刺
+    else 冷却完毕
+        Dash-->>State: 返回 true
+        State->>Dash: 4. SetSkillCooldown() 记录 lastTimeUsed = Time.time
+        State->>SM: 5. ChangeState(player.dashState) 切入冲刺状态
+    end
+```
 
 ---
 
