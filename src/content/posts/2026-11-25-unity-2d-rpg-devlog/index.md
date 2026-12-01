@@ -13,6 +13,32 @@ draft: false
 
 ---
 
+## 2026-12-01 (下) · 技能解锁打通（枚举路由连接 UI 与 SkillManager）
+
+> **核心思想**：**“枚举契约 + 路由分发”**——用 `SkillType`（哪个技能）与 `SkillUpgradeType`（升级到哪个分支）两个枚举作为 UI 配置与玩法逻辑之间的唯一语言；`UI_TreeNode` 解锁时不直接引用具体技能脚本，而是通过 `UI_SkillTree.skillManager.GetSkillByType(...)` 路由到基类 `Skill_Base`，实现 UI 层与玩法层的彻底解耦。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Player as 玩家点击技能节点
+    participant Node as UI_TreeNode
+    participant SO as 资产: Skill_DataSO
+    participant Tree as UI_SkillTree
+    participant Mgr as Player_SkillManager
+    participant Skill as Skill_Base (如 Skill_Dash)
+
+    Note over Tree,Mgr: UI_SkillTree.Awake() 通过 FindAnyObjectByType 绑定 Player_SkillManager
+    Player->>Node: 1. OnPointerDown -> CanBeUnlock() 通过
+    Node->>Node: 2. Unlock() 扣点、亮图标、锁互斥节点
+    Node->>SO: 3. 读取 skillData.skillType & upgradeType
+    Node->>Tree: 4. 访问 skillTree.skillManager
+    Tree->>Mgr: 5. GetSkillByType(skillData.skillType)
+    Mgr-->>Node: 6. switch 路由返回对应的 Skill_Base 实例
+    Node->>Skill: 7. SetSkillUpgrade(skillData.upgradeType) 写入当前升级分支
+```
+
+---
+
 ## 2026-12-01 · 技能管理与冷却系统（时间戳冷却与 Skill_Base 基类）
 
 > **核心思想**：**“时间戳差值冷却（O(1) 零轮询）+ 技能管理器统一分发”**——`Skill_Base` 不在 `Update()` 里每帧减计时器，而是只记录 `lastTimeUsed = Time.time`，用 `Time.time < lastTimeUsed + cooldown` 按需判定，并在 `Awake()` 预扣一次 `cooldown` 确保开局技能即刻可用；`Player_SkillManager` 作为玩家技能中枢，供所有 `PlayerState` 统一查询与触发冷却。
