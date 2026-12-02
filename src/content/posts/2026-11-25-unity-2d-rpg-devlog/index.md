@@ -13,6 +13,39 @@ draft: false
 
 ---
 
+## 2026-12-02 (下) · 碎片技能对象（控制器与脱手实体分离）
+
+> **核心思想**：**“技能控制器（Skill_Base）与脱手实体（SkillObject_Base）分离”**——`Skill_Shard` 留在玩家身上只管“何时生成、注入参数”，真正飞在场景里的 `SkillObject_Shard` 独立拥有碰撞与定时引爆生命周期，并通过 `SkillObject_Base` 复用通用 AOE 索敌与 `IDamagable` 结算逻辑。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Player as 玩家按下 Spell 键
+    participant Input as Player.cs (InputSystem)
+    participant Skill as Skill_Shard (Skill_Base)
+    participant Shard as SkillObject_Shard (Prefab)
+    participant Base as SkillObject_Base (AOE 基类)
+    participant Enemy as 敌人 (IDamagable)
+
+    Player->>Input: 1. Input.Player.Spell.performed
+    Input->>Skill: 2. skillManager.shard.CreateShard()
+    Skill->>Shard: 3. Instantiate 碎片预制体，SetupShard(detonateTime)
+    Shard->>Shard: 4. Invoke("Explode", detonateTime) 挂载定时引爆
+
+    alt 敌人提前撞上碎片
+        Enemy->>Shard: 5a. OnTriggerEnter2D 检测到 Enemy 组件
+        Shard->>Shard: 6a. 立刻调用 Explode()
+    else 倒计时结束
+        Shard->>Shard: 5b. Invoke 定时触发 Explode()
+    end
+
+    Shard->>Base: 7. DamageEnemiesInRadius(transform, checkRadius)
+    Base->>Enemy: 8. Physics2D.OverlapCircleAll 索敌 -> TakeDamage()
+    Shard->>Shard: 9. Instantiate(vfxPrefab) & Destroy(gameObject)
+```
+
+---
+
 ## 2026-12-02 · 冲刺能力设置与残影特效（UpgradeData 打包与生命周期钩子）
 
 > **核心思想**：**“数据打包注入 + 状态生命周期钩子”**——将 `upgradeType` 与 `cooldown` 打包进 `UpgradeData`，让不同升级分支自带独立冷却；`Player_DashState` 不直接写克隆/碎片判断，只在 `Enter()` 与 `Exit()` 敲响 `OnStartEffect()` / `OnEndEffect()` 两个钩子，同时用 `Player_VFX` 协程按间隔采样当前 `sr.sprite` 生成渐变残影。
