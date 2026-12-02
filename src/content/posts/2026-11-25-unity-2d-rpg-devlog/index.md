@@ -2,7 +2,7 @@
 title: Unity 2D RPG 架构演进与开发日志
 image: "cover.jpg"
 published: 2026-11-25
-updated: 2026-12-01
+updated: 2026-12-02
 description: "记录 Unity 2D RPG 项目的开发日志"
 tags: [Unity, C#, 2D RPG, 架构设计, 开发日志]
 category: 游戏开发
@@ -10,6 +10,34 @@ draft: false
 ---
 
 > 本日志持续更新，记录 Unity 2D RPG 项目每节核心机制的**底层设计思想**与**全局因果时序图**（最新进度在最上方）。
+
+---
+
+## 2026-12-02 · 冲刺能力设置与残影特效（UpgradeData 打包与生命周期钩子）
+
+> **核心思想**：**“数据打包注入 + 状态生命周期钩子”**——将 `upgradeType` 与 `cooldown` 打包进 `UpgradeData`，让不同升级分支自带独立冷却；`Player_DashState` 不直接写克隆/碎片判断，只在 `Enter()` 与 `Exit()` 敲响 `OnStartEffect()` / `OnEndEffect()` 两个钩子，同时用 `Player_VFX` 协程按间隔采样当前 `sr.sprite` 生成渐变残影。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant State as Player_DashState
+    participant Dash as Skill_Dash (Skill_Base)
+    participant VFX as Player_VFX (继承 Entity_VFX)
+    participant Echo as VFX_ImageEcho (VFX_AutoController)
+
+    State->>Dash: 1. Enter() 触发 OnStartEffect()
+    Dash->>Dash: 2. Unlocked() 校验当前 upgradeType (Start 分支)
+    Note over Dash: 命中 CloneOnStart / ShardOnStart 则触发对应生成
+
+    State->>VFX: 3. DoImageEchoEffect(dashDuration)
+    loop 每隔 imageEchoInterval (0.05s)
+        VFX->>Echo: 4. Instantiate 残影预制体，同步当前 sr.sprite
+        Echo->>Echo: 5. Start() 启动 FadeCo() 逐帧降低 Alpha 并定时销毁
+    end
+
+    State->>Dash: 6. Exit() 触发 OnEndEffect()
+    Dash->>Dash: 7. Unlocked() 校验 Arrival 分支 (到达时生成)
+```
 
 ---
 
