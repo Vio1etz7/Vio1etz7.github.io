@@ -13,6 +13,44 @@ draft: false
 
 ---
 
+## 2026-12-03 (下) · 碎片追踪与多重充能（TryUseSkill 统一入口与充能循环）
+
+> **核心思想**：**“统一入口路由 + 单实例后台充能循环”**——在基类 `Skill_Base` 抽象出 `TryUseSkill()`，让输入层只管调用不管分支；而多重施法（`Shard_MultiCast`）绕开单次冷却锁，改用 `currentCharge` 计数 + `isRecharging` 保护的 `while` 协程循环，实现“边用边充、互不打断”的充能制体验。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Player as 玩家按下 Spell 键
+    participant Input as Player.cs
+    participant ShardSkill as Skill_Shard (TryUseSkill)
+    participant Recharge as 协程: ShardRecharingCo
+    participant Obj as SkillObject_Shard
+    participant Base as SkillObject_Base
+
+    Player->>Input: 1. Input.Player.Spell.performed
+    Input->>ShardSkill: 2. TryUseSkill() -> CanUseSkill()
+    alt 解锁分支: Shard (普通) / Shard_MoveToEnemy (追踪)
+        ShardSkill->>Obj: 3a. CreateShard() 生成碎片
+        opt Shard_MoveToEnemy
+            Obj->>Base: 4a. FindClosestTarget() 搜索 10m 内最近敌人
+            Note over Obj: Update() 中 Vector2.MoveTowards 追踪目标
+        end
+        ShardSkill->>ShardSkill: 5a. SetSkillCooldown() 进入普通冷却
+    else 解锁分支: Shard_MultiCast (多重充能)
+        ShardSkill->>ShardSkill: 3b. 校验 currentCharge > 0
+        ShardSkill->>Obj: 4b. CreateShard() + MoveTowardsClosestTarget()
+        ShardSkill->>ShardSkill: 5b. currentCharge-- (不触发 SetSkillCooldown)
+        opt isRecharging == false
+            ShardSkill->>Recharge: 6b. 启动后台充能循环 (不打断已有循环)
+            loop while (currentCharge < maxCharge)
+                Recharge->>Recharge: 等待 cooldown 秒后 currentCharge++
+            end
+        end
+    end
+```
+
+---
+
 ## 2026-12-03 · 碎片解锁、默认解锁与级联互斥锁
 
 > **核心思想**：**“零值哨兵 `None` + 递归级联封锁”**——在 `SkillUpgradeType` 首位引入 `None = 0` 作为未解锁哨兵，让 `Skill_Base.CanUseSkill()` 天然拦截未学习技能；同时通过 `unlockedByDefault` 在 `Start()` 自动解锁初始技能，并在互斥锁触发时沿 `UI_TreeConnectHandler.GetChildNodes()` 递归封锁整条冲突子分支。
