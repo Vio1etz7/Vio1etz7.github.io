@@ -2,7 +2,7 @@
 title: Unity 2D RPG 架构演进与开发日志
 image: "cover.jpg"
 published: 2026-11-25
-updated: 2026-12-02
+updated: 2026-12-03
 description: "记录 Unity 2D RPG 项目的开发日志"
 tags: [Unity, C#, 2D RPG, 架构设计, 开发日志]
 category: 游戏开发
@@ -10,6 +10,40 @@ draft: false
 ---
 
 > 本日志持续更新，记录 Unity 2D RPG 项目每节核心机制的**底层设计思想**与**全局因果时序图**（最新进度在最上方）。
+
+---
+
+## 2026-12-03 · 碎片解锁、默认解锁与级联互斥锁
+
+> **核心思想**：**“零值哨兵 `None` + 递归级联封锁”**——在 `SkillUpgradeType` 首位引入 `None = 0` 作为未解锁哨兵，让 `Skill_Base.CanUseSkill()` 天然拦截未学习技能；同时通过 `unlockedByDefault` 在 `Start()` 自动解锁初始技能，并在互斥锁触发时沿 `UI_TreeConnectHandler.GetChildNodes()` 递归封锁整条冲突子分支。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Node as UI_TreeNode
+    participant SO as Skill_DataSO
+    participant Handler as UI_TreeConnectHandler
+    participant Conflict as 冲突分支子节点
+    participant Mgr as Player_SkillManager
+    participant Skill as Skill_Base (Dash / Shard)
+
+    Note over Node,SO: 默认解锁流程 (Start)
+    Node->>SO: 1. 检查 unlockedByDefault
+    opt unlockedByDefault == true
+        Node->>Node: 2. 自动调用 Unlock()
+        Node->>Mgr: 3. GetSkillByType(skillType)
+        Mgr-->>Node: 返回对应 Skill_Base
+        Node->>Skill: 4. SetSkillUpgrade(upgradeData) 脱离 None 状态
+    end
+
+    Note over Node,Conflict: 互斥分支级联封锁 (Unlock -> LockConflictNodes)
+    Node->>Conflict: 5. LockChildNodes() 置 isLocked = true
+    Conflict->>Handler: 6. GetChildNodes() 获取所有下游子节点
+    Handler-->>Conflict: 返回子节点数组，递归封锁整条支线
+
+    Note over Skill: 技能释放前安检 (CanUseSkill)
+    Skill->>Skill: 7. 若 upgradeType == SkillUpgradeType.None 直接返回 false
+```
 
 ---
 
