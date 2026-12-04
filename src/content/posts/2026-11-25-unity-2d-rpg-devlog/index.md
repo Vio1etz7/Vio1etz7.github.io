@@ -2,7 +2,7 @@
 title: Unity 2D RPG 架构演进与开发日志
 image: "cover.jpg"
 published: 2026-11-25
-updated: 2026-12-03
+updated: 2026-12-04
 description: "记录 Unity 2D RPG 项目的开发日志"
 tags: [Unity, C#, 2D RPG, 架构设计, 开发日志]
 category: 游戏开发
@@ -10,6 +10,42 @@ draft: false
 ---
 
 > 本日志持续更新，记录 Unity 2D RPG 项目每节核心机制的**底层设计思想**与**全局因果时序图**（最新进度在最上方）。
+
+---
+
+## 2026-12-04 · 碎片传送与生命回溯（两段式状态机 + OnExplode 观察者兜底）
+
+> **核心思想**：**“两段式技能状态（`currentShard == null`）+ `OnExplode` 事件兜底”**——第一次施法只放信标与快照血量、故意不进冷却；第二次施法完成位置互换、原地引爆与血量回溯后再进冷却；若信标在 10 秒内被敌人踩爆或超时自毁，则通过 `SkillObject_Shard.OnExplode` 事件回调触发 `ForceCooldown()` 兜底进入冷却。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Player as 玩家按 Spell 键
+    participant Skill as Skill_Shard
+    participant Shard as SkillObject_Shard (信标)
+    participant PlayerObj as Player.cs
+    participant Health as Entity_Health
+
+    alt 第一段：currentShard == null (放置信标)
+        Player->>Skill: 1a. TryUseSkill() -> HandleShardTeleport / HealthRewind
+        Skill->>Shard: 2a. CreateShard(shardExistDuration = 10s)
+        Skill->>Shard: 3a. 订阅 currentShard.OnExplode += ForceCooldown
+        opt HealthRewind 分支
+            Skill->>Health: 4a. GetHealthPercent() 快照当前血量百分比
+        end
+        Note over Skill: 此时暂不触发 SetSkillCooldown()，等待二段传送
+    else 第二段：currentShard != null (换位回溯)
+        Player->>Skill: 1b. 再次按下 Spell 键
+        Skill->>Shard: 2b. 把碎片挪到玩家原位置并立刻 Explode()
+        Skill->>PlayerObj: 3b. TeleportPlayer(shardPosition) 瞬移到碎片处
+        opt HealthRewind 分支
+            Skill->>Health: 4b. SetHealthToPercent(savedHealthPercent) 回溯血量
+        end
+        Skill->>Skill: 5b. SetSkillCooldown() 正式进入冷却
+    else 兜底：未传送但碎片提前被踩爆/超时
+        Shard->>Skill: OnExplode?.Invoke() -> ForceCooldown() 补触发冷却并退订
+    end
+```
 
 ---
 
