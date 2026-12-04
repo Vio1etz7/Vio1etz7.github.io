@@ -13,6 +13,38 @@ draft: false
 
 ---
 
+## 2026-12-04 (下) · 技能伤害缩放与元素结算接入（DamageScaleData 注入）
+
+> **核心思想**：**“数据管道复用 + 上下文打包注入”**——脱手技能物体不再写死假伤害（`1, 1`），而是通过 `UpgradeData -> Skill_Base -> SkillObject_Shard.SetupShard(this)` 链路把 `playerStats` 与 `damageScaleData` 注入基类 `SkillObject_Base`，直接复用 `Entity_Stats` 的物理/暴击/元素公式与 `Entity_StatusHandler` 异常状态管线。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SO as Skill_DataSO (UpgradeData)
+    participant Skill as Skill_Shard (Skill_Base)
+    participant Shard as SkillObject_Shard
+    participant Base as SkillObject_Base
+    participant Stats as Entity_Stats (Player)
+    participant Target as 目标: IDamagable & StatusHandler
+
+    Note over SO,Skill: 解锁时注入缩放配置
+    SO->>Skill: 1. SetSkillUpgrade(upgradeData) 写入 damageScaleData
+
+    Note over Skill,Shard: 施法生成时打包注入上下文
+    Skill->>Shard: 2. SetupShard(this) 传入 Skill_Shard 引用
+    Shard->>Base: 3. 绑定 playerStats 与 damageScaleData
+
+    Note over Base,Target: 爆炸结算 (DamageEnemiesInRadius)
+    Base->>Stats: 4. GetPhysicalDamage(out isCrit, scale) & GetElementalDamage(out element, scale)
+    Base->>Base: 5. 构造 ElementalEffectData(playerStats, damageScaleData)
+    Base->>Target: 6. TakeDamage(physical, elemental, element)
+    opt element != ElementType.None
+        Base->>Target: 7. Entity_StatusHandler.ApplyStatusEffect(element, effectData)
+    end
+```
+
+---
+
 ## 2026-12-04 · 碎片传送与生命回溯（两段式状态机 + OnExplode 观察者兜底）
 
 > **核心思想**：**“两段式技能状态（`currentShard == null`）+ `OnExplode` 事件兜底”**——第一次施法只放信标与快照血量、故意不进冷却；第二次施法完成位置互换、原地引爆与血量回溯后再进冷却；若信标在 10 秒内被敌人踩爆或超时自毁，则通过 `SkillObject_Shard.OnExplode` 事件回调触发 `ForceCooldown()` 兜底进入冷却。
