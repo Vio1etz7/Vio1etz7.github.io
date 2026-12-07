@@ -2,7 +2,7 @@
 title: Unity 2D RPG 架构演进与开发日志
 image: "cover.jpg"
 published: 2026-11-25
-updated: 2026-12-04
+updated: 2026-12-07
 description: "记录 Unity 2D RPG 项目的开发日志"
 tags: [Unity, C#, 2D RPG, 架构设计, 开发日志]
 category: 游戏开发
@@ -10,6 +10,62 @@ draft: false
 ---
 
 > 本日志持续更新，记录 Unity 2D RPG 项目每节核心机制的**底层设计思想**与**全局因果时序图**（最新进度在最上方）。
+
+---
+
+## 2026-12-07 (下) · 碎片章节收官：统一攻击数据包（AttackData）
+
+> **核心思想**：**“参数对象化（AttackData）+ 消除重复结算逻辑”**——把散落在近战（`Entity_Combat`）与脱手技能（`SkillObject_Base`）两处的物理、暴击、元素与异常状态计算收拢进 `Entity_Stats.GetAttackData(scaleData)`，让所有伤害来源共用同一份标准化的 `AttackData` 结算包。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Combat as 近战: Entity_Combat
+    participant SkillObj as 技能: SkillObject_Base
+    participant Stats as 数值中台: Entity_Stats
+    participant Target as 受击方: IDamagable & StatusHandler
+
+    par 两条战线共用同一套公式
+        Combat->>Stats: 1a. GetAttackData(basicAttackScale)
+    and
+        SkillObj->>Stats: 1b. GetAttackData(damageScaleData)
+    end
+
+    Stats-->>Combat: 返回 AttackData (物理/暴击/元素/EffectData)
+    Stats-->>SkillObj: 返回 AttackData (物理/暴击/元素/EffectData)
+
+    Combat->>Target: 2a. TakeDamage(...) + ApplyStatusEffect(...)
+    SkillObj->>Target: 2b. TakeDamage(...) + ApplyStatusEffect(...)
+```
+
+---
+
+## 2026-12-07 · 跨技能联动（冲刺召唤碎片与爆炸元素染色）
+
+> **核心思想**：**“纯净工厂接口（`CreateRawShard`）+ 跨树升级继承”**——`Skill_Base` 缓存 `skillManager` 打通技能间横向调用；`Skill_Shard` 额外暴露不污染 `currentShard` 与二段传送状态的 `CreateRawShard()` 供 `Skill_Dash` 借用，同时在内部检测碎片树是否已解锁追踪，实现“点亮冲刺树 + 点亮碎片追踪 = 冲刺留下的碎片自动追踪敌人”，并在爆炸时按 `usedElement` 动态染色特效。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant State as Player_DashState
+    participant Dash as Skill_Dash
+    participant Mgr as Player_SkillManager
+    participant ShardSkill as Skill_Shard
+    participant ShardObj as SkillObject_Shard
+    participant VFX as Player_VFX (Entity_VFX)
+
+    State->>Dash: 1. Enter() / Exit() 触发 OnStartEffect / OnEndEffect
+    Dash->>Mgr: 2. 访问 skillManager.shard (来自 Skill_Base)
+    Dash->>ShardSkill: 3. CreateRawShard() (不修改 currentShard 状态)
+    ShardSkill->>ShardSkill: 4. 检查 Shard_MoveToEnemy / MultiCast 是否解锁 (canMove)
+    ShardSkill->>ShardObj: 5. SetupShard(this, detonateTime, canMove, shardSpeed)
+    opt canMove == true
+        ShardObj->>ShardObj: 6. MoveTowardsClosestTarget() 自动追踪最近敌人
+    end
+    Note over ShardObj,VFX: 碰撞敌人或超时引爆
+    ShardObj->>ShardObj: 7. DamageEnemiesInRadius() 记录 usedElement
+    ShardObj->>VFX: 8. GetElementColor(usedElement) 为爆炸特效染色
+```
 
 ---
 
