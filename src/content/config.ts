@@ -15,6 +15,8 @@ const postsCollection = defineCollection({
 		lang: z.string().optional().default(""),
 		// 系列名：同一系列的文章会在正文上方显示本系列目录
 		series: z.string().optional().default(""),
+		// 置顶文章：首页优先排在最前面
+		pinned: z.boolean().optional().default(false),
 
 		/* For internal use */
 		prevTitle: z.string().default(""),

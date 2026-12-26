@@ -1,4 +1,5 @@
 ---
+import { getImage } from "astro:assets";
 import path from "node:path";
 import License from "@components/misc/License.astro";
 import Markdown from "@components/misc/Markdown.astro";
@@ -7,6 +8,7 @@ import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { getSortedPosts } from "@utils/content-utils";
 import { getDir, getPostUrlBySlug } from "@utils/url-utils";
+import type { ImageMetadata } from "astro";
 import { Icon } from "astro-icon/components";
 import { licenseConfig } from "src/config";
 import { commentConfig } from "@/config";
@@ -27,6 +29,48 @@ const { entry } = Astro.props;
 const { Content, headings } = await entry.render();
 
 const { remarkPluginFrontmatter } = await entry.render();
+
+// 解析文章封面为构建期优化后的分享图（OG / JSON-LD）
+let postOgImage:
+	| { src: string; width?: number; height?: number; alt?: string }
+	| undefined;
+if (entry.data.image) {
+	if (
+		/^https?:\/\//i.test(entry.data.image) ||
+		entry.data.image.startsWith("/")
+	) {
+		postOgImage = { src: entry.data.image, alt: entry.data.title };
+	} else {
+		const postImages = import.meta.glob<ImageMetadata>(
+			"../../content/posts/**/*.{png,jpg,jpeg,webp,avif,gif}",
+			{ import: "default" },
+		);
+		const normalizedPath = path
+			.normalize(
+				path.join("../../content/posts/", getDir(entry.id), entry.data.image),
+			)
+			.replace(/\\/g, "/");
+		const loader = postImages[normalizedPath];
+		if (loader) {
+			const imgMeta = await loader();
+			const optimized = await getImage({
+				src: imgMeta,
+				format: "jpeg",
+				width: Math.min(imgMeta.width, 1200),
+			});
+			postOgImage = {
+				src: optimized.src,
+				width: Number(optimized.attributes.width) || undefined,
+				height: Number(optimized.attributes.height) || undefined,
+				alt: entry.data.title,
+			};
+		}
+	}
+}
+const jsonLdImageUrl = new URL(
+	postOgImage?.src ?? siteConfig.ogImage.src,
+	Astro.site,
+).toString();
 
 // 系列文章：同 series 的其它文章，按发布时间正序排列（早 → 晚）
 const seriesName = entry.data.series;
@@ -57,10 +101,10 @@ const jsonLd = {
 	inLanguage: entry.data.lang
 		? entry.data.lang.replace("_", "-")
 		: siteConfig.lang.replace("_", "-"),
-	// TODO include cover image here
+	image: jsonLdImageUrl,
 };
 ---
-<MainGridLayout banner={entry.data.image} title={entry.data.title} description={entry.data.description} lang={entry.data.lang} setOGTypeArticle={true} headings={headings}>
+<MainGridLayout banner={entry.data.image} title={entry.data.title} description={entry.data.description} lang={entry.data.lang} setOGTypeArticle={true} headings={headings} ogImage={postOgImage}>
     <script is:inline slot="head" type="application/ld+json" set:html={JSON.stringify(jsonLd)}></script>
     <div class="flex w-full rounded-[var(--radius-large)] overflow-hidden relative mb-4">
         <div id="post-container" class:list={["card-base z-10 px-6 md:px-9 pt-6 pb-4 relative w-full ",
@@ -81,6 +125,12 @@ const jsonLd = {
                     <div class="text-sm">
                         {remarkPluginFrontmatter.minutes} {" " + i18n(remarkPluginFrontmatter.minutes === 1 ? I18nKey.minuteCount : I18nKey.minutesCount)}
                     </div>
+                </div>
+                <div data-vercount-container="page" class="hidden flex-row items-center">
+                    <div class="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 text-black/50 dark:text-white/50 flex items-center justify-center mr-2">
+                        <Icon name="material-symbols:visibility-outline-rounded"></Icon>
+                    </div>
+                    <div class="text-sm"><span data-vercount="page_pv"></span> 次阅读</div>
                 </div>
             </div>
 
@@ -144,22 +194,7 @@ const jsonLd = {
             </Markdown>
             {commentConfig.enable && (
             <div class="mt-4 card-base p-6">
-                <script src="https://giscus.app/client.js"
-                        data-repo={commentConfig.repo}
-                        data-repo-id={commentConfig.repoId}
-                        data-category={commentConfig.category}
-                        data-category-id={commentConfig.categoryId}
-                        data-mapping={commentConfig.mapping}
-                        data-strict={commentConfig.strict}
-                        data-reactions-enabled={commentConfig.reactionsEnabled}
-                        data-emit-metadata={commentConfig.emitMetadata}
-                        data-input-position={commentConfig.inputPosition}
-                        data-theme={commentConfig.theme}
-                        data-lang={commentConfig.lang}
-                        data-loading={commentConfig.loading}
-                        crossorigin="anonymous"
-                        async>
-                </script>
+                <div id="giscus-container" class="giscus"></div>
             </div>
             )}
 

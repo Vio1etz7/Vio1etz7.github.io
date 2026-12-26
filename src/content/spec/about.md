@@ -20,7 +20,7 @@
 
 ## 🚀 正在做的事
 
-- 一个基于 Unity 的 RPG 游戏 demo
+- 一个基于 Unity 的 2D RPG 游戏 demo（[作品集](/projects/) · [GitHub 源码](https://github.com/Vio1etz7/RPG_Game)）
 - 这个博客：从模板一点点改成自己的样子
 
 ## 🎮 兴趣爱好

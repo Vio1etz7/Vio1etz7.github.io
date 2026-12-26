@@ -7,6 +7,7 @@ description: "记录 Unity 2D RPG 项目的开发日志"
 tags: [Unity, C#, 2D RPG, 架构设计, 开发日志]
 category: 游戏开发
 draft: false
+pinned: true
 ---
 
 > 本日志持续更新，记录 Unity 2D RPG 项目每节核心机制的**底层设计思想**与**全局因果时序图**（最新进度在最上方）。

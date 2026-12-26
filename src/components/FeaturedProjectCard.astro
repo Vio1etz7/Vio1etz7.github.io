@@ -1,0 +1,86 @@
+---
+import { Icon } from "astro-icon/components";
+import { getFeaturedProject } from "../data/projects";
+import { url } from "../utils/url-utils";
+import ImageWrapper from "./misc/ImageWrapper.astro";
+
+interface Props {
+	class?: string;
+	style?: string;
+}
+
+const { class: className, style } = Astro.props;
+const project = getFeaturedProject();
+---
+
+{project && (
+	<section
+		class:list={[
+			"card-base relative overflow-hidden rounded-[var(--radius-large)] mb-4 border border-[var(--primary)]/20",
+			className,
+		]}
+		style={style}
+	>
+		<div class="flex flex-col md:flex-row items-stretch">
+			<div class="flex-1 p-5 md:px-8 md:py-6 min-w-0">
+				<div class="flex flex-wrap items-center gap-2 mb-2.5">
+					<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-[var(--btn-regular-bg)] text-[var(--primary)]">
+						{project.status}
+					</span>
+					<span class="text-xs text-30">·</span>
+					<span class="text-xs text-50">{project.period}</span>
+				</div>
+
+				<a
+					href={url("/projects/")}
+					class="block font-bold text-xl md:text-2xl text-90 hover:text-[var(--primary)] transition mb-1.5"
+				>
+					{project.title}
+				</a>
+
+				<p class="text-sm text-75 line-clamp-2 mb-3.5">{project.summary}</p>
+
+				<div class="flex flex-wrap gap-1.5 mb-4">
+					{project.techStack.slice(0, 5).map((tech) => (
+						<span class="text-xs px-2 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-75">
+							{tech}
+						</span>
+					))}
+				</div>
+
+				<div class="flex flex-wrap items-center gap-2.5">
+					<a
+						href={url("/projects/")}
+						class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold bg-[var(--primary)] text-white hover:opacity-90 active:scale-95 transition"
+					>
+						<Icon name="material-symbols:sports-esports-outline-rounded" class="text-base" />
+						查看作品集
+					</a>
+					{project.devlogUrl && (
+						<a
+							href={url(project.devlogUrl)}
+							class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold btn-regular active:scale-95 transition"
+						>
+							<Icon name="material-symbols:article-outline-rounded" class="text-base" />
+							阅读开发日志
+						</a>
+					)}
+				</div>
+			</div>
+
+			<a
+				href={url("/projects/")}
+				aria-label={`查看项目：${project.title}`}
+				class="group relative md:w-[34%] shrink-0 h-40 md:h-auto overflow-hidden order-first md:order-last m-3 mb-0 md:m-3 md:ml-0 rounded-xl"
+			>
+				<div class="absolute inset-0 z-10 bg-black/0 group-hover:bg-black/25 transition pointer-events-none"></div>
+				<ImageWrapper
+					src={project.cover}
+					basePath=""
+					alt={`${project.title} 封面`}
+					class="w-full h-full"
+				/>
+			</a>
+		</div>
+	</section>
+)}

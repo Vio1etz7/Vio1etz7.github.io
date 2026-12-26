@@ -1,9 +1,11 @@
 import type {
+	AnalyticsConfig,
 	CommentConfig,
 	ExpressiveCodeConfig,
 	LicenseConfig,
 	NavBarConfig,
 	ProfileConfig,
+	SeoConfig,
 	SiteConfig,
 } from "./types/config";
 import { LinkPreset } from "./types/config";
@@ -52,6 +54,10 @@ export const siteConfig: SiteConfig = {
 export const navBarConfig: NavBarConfig = {
 	links: [
 		LinkPreset.Home,
+		{
+			name: "作品集",
+			url: "/projects/",
+		},
 		LinkPreset.Archive,
 		LinkPreset.About,
 		{
@@ -113,4 +119,25 @@ export const commentConfig: CommentConfig = {
 	theme: "preferred_color_scheme",
 	lang: "zh-CN",
 	loading: "lazy",
+};
+
+// 搜索引擎站长验证配置：在对应平台拿到 verification content 后填入即可，留空则不输出 meta 标签
+export const seoConfig: SeoConfig = {
+	googleVerification: "IwyzQ3W9zTOYiEyRunPPdJaMg_HnN3sMiHG8StPvHA8",
+	bingVerification: "",
+	baiduVerification: "",
+};
+
+// 访问统计配置
+export const analyticsConfig: AnalyticsConfig = {
+	// 前台轻量阅读量 / 总访问量统计（免注册，适配 Swup 无刷新切页）
+	vercount: {
+		enable: true,
+	},
+	// 后台流量分析（Umami Cloud 免费版）：注册后把 websiteId 填进来并将 enable 改为 true
+	umami: {
+		enable: true,
+		websiteId: "85edb547-f733-44c9-9af3-2f10bfc4e49f",
+		scriptUrl: "https://cloud.umami.is/script.js",
+	},
 };

@@ -4,7 +4,12 @@ import "@fontsource/roboto/500.css";
 import "@fontsource/roboto/700.css";
 
 import ConfigCarrier from "@components/ConfigCarrier.astro";
-import { profileConfig, siteConfig } from "@/config";
+import {
+	analyticsConfig,
+	profileConfig,
+	seoConfig,
+	siteConfig,
+} from "@/config";
 import {
 	AUTO_MODE,
 	BANNER_HEIGHT,
@@ -33,9 +38,16 @@ interface Props {
 	description?: string;
 	lang?: string;
 	setOGTypeArticle?: boolean;
+	ogImage?: {
+		src: string;
+		width?: number;
+		height?: number;
+		alt?: string;
+	};
 }
 
-let { title, banner, description, lang, setOGTypeArticle } = Astro.props;
+let { title, banner, description, lang, setOGTypeArticle, ogImage } =
+	Astro.props;
 
 // apply a class to the body element to decide the height of the banner, only used for initial page load
 // Swup can update the body for each page visit, but it's after the page transition, causing a delay for banner height change
@@ -64,12 +76,15 @@ if (title) {
 const favicons: Favicon[] =
 	siteConfig.favicon.length > 0 ? siteConfig.favicon : defaultFavicons;
 
-// 分享卡片图（Open Graph）。在 src/config.ts 的 ogImage 里换图即可，不用改这个文件。
-const ogImageSrc = siteConfig.ogImage?.src ?? "/og-cover.png";
-const ogImageWidth = siteConfig.ogImage?.width ?? 1200;
-const ogImageHeight = siteConfig.ogImage?.height ?? 630;
+// 分享卡片图（Open Graph）。文章页优先使用各自封面，其余页面使用 src/config.ts 里的默认图。
+const canonicalUrl = new URL(Astro.url.pathname, Astro.site).toString();
+const ogImageSrc = ogImage?.src ?? siteConfig.ogImage?.src ?? "/og-banner.jpg";
+const ogImageWidth = ogImage?.width ?? siteConfig.ogImage?.width ?? 1200;
+const ogImageHeight = ogImage?.height ?? siteConfig.ogImage?.height ?? 630;
 const ogImageAlt =
-	siteConfig.ogImage?.alt ?? `${siteConfig.title} - ${siteConfig.subtitle}`;
+	ogImage?.alt ??
+	siteConfig.ogImage?.alt ??
+	`${siteConfig.title} - ${siteConfig.subtitle}`;
 // 外部完整 URL 也能直接传给 new URL，此时 site 会被忽略
 const ogImageUrl = new URL(ogImageSrc, Astro.site).toString();
 
@@ -122,6 +137,24 @@ const bannerOffset =
 
 		<meta name="viewport" content="width=device-width" />
 		<meta name="generator" content={Astro.generator} />
+		<link rel="canonical" href={canonicalUrl} />
+		{seoConfig.googleVerification && (
+			<meta name="google-site-verification" content={seoConfig.googleVerification} />
+		)}
+		{seoConfig.bingVerification && (
+			<meta name="msvalidate.01" content={seoConfig.bingVerification} />
+		)}
+		{seoConfig.baiduVerification && (
+			<meta name="baidu-site-verification" content={seoConfig.baiduVerification} />
+		)}
+		{analyticsConfig.umami.enable && analyticsConfig.umami.websiteId && (
+			<script
+				is:inline
+				defer
+				src={analyticsConfig.umami.scriptUrl || "https://cloud.umami.is/script.js"}
+				data-website-id={analyticsConfig.umami.websiteId}
+			></script>
+		)}
 		{favicons.map(favicon => (
 			<link rel="icon"
 				  href={favicon.src.startsWith('/') ? url(favicon.src) : favicon.src}
@@ -174,6 +207,16 @@ const bannerOffset =
 	<body class=" min-h-screen transition " class:list={[{"lg:is-home": isHomePage, "enable-banner": enableBanner}]}
 		  data-overlayscrollbars-initialize
 	>
+		<div
+			id="reading-progress-bar"
+			aria-hidden="true"
+			class="fixed top-0 left-0 z-[60] h-[3px] w-0 bg-[var(--primary)] opacity-0 transition-opacity duration-200 pointer-events-none"
+		></div>
+		<div id="vercount-bridge" class="hidden" aria-hidden="true">
+			<span id="vercount_value_site_pv"></span>
+			<span id="vercount_value_site_uv"></span>
+			<span id="vercount_value_page_pv"></span>
+		</div>
 		<ConfigCarrier></ConfigCarrier>
 		<slot />
 
@@ -597,12 +640,28 @@ if (window.swup) {
 </script>
 
 <script>
-const MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+const MERMAID_CDNS = [
+	"https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs",
+	"https://fastly.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs",
+	"https://unpkg.com/mermaid@11/dist/mermaid.esm.min.mjs",
+];
 let mermaidPromise: Promise<any> | null = null;
 
 function getMermaid() {
 	if (!mermaidPromise) {
-		mermaidPromise = import(/* @vite-ignore */ MERMAID_CDN).then((mod) => mod.default);
+		mermaidPromise = (async () => {
+			let lastError: unknown;
+			for (const cdn of MERMAID_CDNS) {
+				try {
+					const mod = await import(/* @vite-ignore */ cdn);
+					return mod.default;
+				} catch (err) {
+					lastError = err;
+				}
+			}
+			mermaidPromise = null;
+			throw lastError ?? new Error("Failed to load Mermaid from all CDNs");
+		})();
 	}
 	return mermaidPromise;
 }
@@ -658,7 +717,271 @@ async function renderMermaidDiagrams() {
 
 	if (nodesToRender.length > 0) {
 		await mermaid.run({ nodes: nodesToRender });
+		nodesToRender.forEach((node) => attachMermaidLightboxTrigger(node));
 	}
+}
+
+interface LightboxState {
+	overlay: HTMLDivElement;
+	stage: HTMLDivElement;
+	content: HTMLDivElement;
+	scaleLabel: HTMLSpanElement;
+	scale: number;
+	tx: number;
+	ty: number;
+	baseWidth: number;
+	baseHeight: number;
+	dragging: boolean;
+	moved: boolean;
+	downOnStage: boolean;
+	downX: number;
+	downY: number;
+	startX: number;
+	startY: number;
+}
+
+let mermaidLightbox: LightboxState | null = null;
+
+function updateMermaidTransform() {
+	if (!mermaidLightbox) return;
+	mermaidLightbox.content.style.transform = `translate(${mermaidLightbox.tx}px, ${mermaidLightbox.ty}px) scale(${mermaidLightbox.scale})`;
+	mermaidLightbox.scaleLabel.textContent = `${Math.round(mermaidLightbox.scale * 100)}%`;
+}
+
+function resetMermaidTransform() {
+	if (!mermaidLightbox) return;
+	mermaidLightbox.scale = 1;
+	mermaidLightbox.tx = 0;
+	mermaidLightbox.ty = 0;
+	updateMermaidTransform();
+}
+
+function closeMermaidLightbox() {
+	if (!mermaidLightbox) return;
+	mermaidLightbox.overlay.classList.add("hidden");
+	mermaidLightbox.overlay.classList.remove("flex");
+	mermaidLightbox.content.innerHTML = "";
+	document.body.style.overflow = "";
+}
+
+function ensureMermaidLightbox(): LightboxState {
+	if (mermaidLightbox) return mermaidLightbox;
+
+	const overlay = document.createElement("div");
+	overlay.id = "mermaid-lightbox";
+	overlay.className = "hidden fixed inset-0 z-[100] flex-col bg-black/80 backdrop-blur-sm select-none";
+	overlay.setAttribute("role", "dialog");
+	overlay.setAttribute("aria-modal", "true");
+	overlay.setAttribute("aria-label", "Mermaid 图表放大预览");
+
+	const toolbar = document.createElement("div");
+	toolbar.className = "flex items-center justify-between gap-3 px-4 py-3 text-white text-xs sm:text-sm bg-black/40 border-b border-white/10";
+
+	const hint = document.createElement("span");
+	hint.className = "text-white/70 truncate";
+	hint.textContent = "滚轮缩放 · 拖拽平移 · 双击重置 · ESC 关闭";
+
+	const controls = document.createElement("div");
+	controls.className = "flex items-center gap-1.5 shrink-0";
+
+	const makeBtn = (label: string, title: string, onClick: () => void) => {
+		const btn = document.createElement("button");
+		btn.type = "button";
+		btn.textContent = label;
+		btn.title = title;
+		btn.setAttribute("aria-label", title);
+		btn.className = "px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 active:scale-95 transition cursor-pointer";
+		btn.addEventListener("click", (e) => {
+			e.stopPropagation();
+			onClick();
+		});
+		return btn;
+	};
+
+	const scaleLabel = document.createElement("span");
+	scaleLabel.className = "min-w-[3.2rem] text-center font-mono text-white/90";
+	scaleLabel.textContent = "100%";
+
+	const stage = document.createElement("div");
+	stage.className = "flex-1 overflow-hidden flex items-center justify-center p-4 cursor-grab active:cursor-grabbing";
+
+	const content = document.createElement("div");
+	content.className = "origin-center will-change-transform rounded-xl p-4 bg-white dark:bg-[#1e1e2e] shadow-2xl";
+	stage.appendChild(content);
+
+	const zoomBy = (factor: number) => {
+		if (!mermaidLightbox) return;
+		mermaidLightbox.scale = Math.min(4, Math.max(0.4, mermaidLightbox.scale * factor));
+		updateMermaidTransform();
+	};
+
+	controls.appendChild(makeBtn("−", "缩小", () => zoomBy(0.8)));
+	controls.appendChild(scaleLabel);
+	controls.appendChild(makeBtn("+", "放大", () => zoomBy(1.25)));
+	controls.appendChild(makeBtn("重置", "重置视图", () => resetMermaidTransform()));
+	controls.appendChild(makeBtn("关闭", "关闭预览", () => closeMermaidLightbox()));
+
+	toolbar.appendChild(hint);
+	toolbar.appendChild(controls);
+	overlay.appendChild(toolbar);
+	overlay.appendChild(stage);
+	document.body.appendChild(overlay);
+
+	const state: LightboxState = {
+		overlay,
+		stage,
+		content,
+		scaleLabel,
+		scale: 1,
+		tx: 0,
+		ty: 0,
+		baseWidth: 0,
+		baseHeight: 0,
+		dragging: false,
+		moved: false,
+		downOnStage: false,
+		downX: 0,
+		downY: 0,
+		startX: 0,
+		startY: 0,
+	};
+	mermaidLightbox = state;
+
+	stage.addEventListener(
+		"wheel",
+		(e) => {
+			e.preventDefault();
+			const factor = e.deltaY < 0 ? 1.12 : 0.89;
+			state.scale = Math.min(4, Math.max(0.4, state.scale * factor));
+			updateMermaidTransform();
+		},
+		{ passive: false },
+	);
+
+	stage.addEventListener("pointerdown", (e) => {
+		if (e.button !== 0) return;
+		state.dragging = true;
+		state.moved = false;
+		state.downOnStage = e.target === stage;
+		state.downX = e.clientX;
+		state.downY = e.clientY;
+		state.startX = e.clientX - state.tx;
+		state.startY = e.clientY - state.ty;
+		stage.setPointerCapture(e.pointerId);
+	});
+
+	stage.addEventListener("pointermove", (e) => {
+		if (!state.dragging) return;
+		if (Math.hypot(e.clientX - state.downX, e.clientY - state.downY) > 4) {
+			state.moved = true;
+		}
+		state.tx = e.clientX - state.startX;
+		state.ty = e.clientY - state.startY;
+		updateMermaidTransform();
+	});
+
+	const stopDrag = (e: PointerEvent) => {
+		state.dragging = false;
+		if (stage.hasPointerCapture(e.pointerId)) {
+			stage.releasePointerCapture(e.pointerId);
+		}
+	};
+	stage.addEventListener("pointerup", stopDrag);
+	stage.addEventListener("pointercancel", stopDrag);
+
+	stage.addEventListener("dblclick", () => {
+		resetMermaidTransform();
+	});
+
+	stage.addEventListener("click", (e) => {
+		if (state.moved) {
+			state.moved = false;
+			return;
+		}
+		if (state.downOnStage && e.target === stage) {
+			closeMermaidLightbox();
+		}
+	});
+
+	document.addEventListener("keydown", (e) => {
+		if (e.key === "Escape" && !overlay.classList.contains("hidden")) {
+			closeMermaidLightbox();
+		}
+	});
+
+	return state;
+}
+
+function openMermaidLightbox(container: HTMLElement) {
+	const svg = container.querySelector("svg");
+	if (!svg) return;
+
+	const state = ensureMermaidLightbox();
+	const clone = svg.cloneNode(true) as SVGSVGElement;
+
+	const viewBox = svg.getAttribute("viewBox");
+	let vbWidth = 0;
+	let vbHeight = 0;
+	if (viewBox) {
+		const parts = viewBox.trim().split(/[\s,]+/).map(Number);
+		if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+			vbWidth = parts[2];
+			vbHeight = parts[3];
+		}
+	}
+	if (!vbWidth || !vbHeight) {
+		const rect = svg.getBoundingClientRect();
+		vbWidth = rect.width || 800;
+		vbHeight = rect.height || 500;
+	}
+
+	const maxW = Math.max(320, window.innerWidth * 0.88);
+	const maxH = Math.max(240, window.innerHeight * 0.78);
+	const fitScale = Math.min(maxW / vbWidth, maxH / vbHeight, 1.5);
+	state.baseWidth = Math.round(vbWidth * fitScale);
+	state.baseHeight = Math.round(vbHeight * fitScale);
+
+	clone.removeAttribute("style");
+	clone.setAttribute("width", String(state.baseWidth));
+	clone.setAttribute("height", String(state.baseHeight));
+	clone.style.maxWidth = "none";
+	clone.style.maxHeight = "none";
+	clone.style.display = "block";
+
+	state.content.innerHTML = "";
+	state.content.appendChild(clone);
+	state.scale = 1;
+	state.tx = 0;
+	state.ty = 0;
+	updateMermaidTransform();
+
+	state.overlay.classList.remove("hidden");
+	state.overlay.classList.add("flex");
+	document.body.style.overflow = "hidden";
+	window.dispatchEvent(new CustomEvent("blog:mermaid-zoom"));
+}
+
+function attachMermaidLightboxTrigger(container: HTMLElement) {
+	if (container.getAttribute("data-mermaid-lightbox-bound") === "true") return;
+	container.setAttribute("data-mermaid-lightbox-bound", "true");
+	container.classList.add("relative", "group", "cursor-zoom-in");
+
+	const btn = document.createElement("button");
+	btn.type = "button";
+	btn.setAttribute("data-mermaid-zoom", "true");
+	btn.setAttribute("aria-label", "放大查看图表");
+	btn.title = "点击放大查看";
+	btn.className = "absolute top-2 right-2 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-black/60 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 transition cursor-pointer";
+	btn.textContent = "放大";
+	btn.addEventListener("click", (e) => {
+		e.stopPropagation();
+		openMermaidLightbox(container);
+	});
+	container.appendChild(btn);
+
+	container.addEventListener("click", () => {
+		openMermaidLightbox(container);
+	});
 }
 
 renderMermaidDiagrams();
@@ -666,6 +989,9 @@ renderMermaidDiagrams();
 const setupMermaid = () => {
 	window.swup.hooks.on("page:view", () => {
 		renderMermaidDiagrams();
+	});
+	window.swup.hooks.on("visit:start", () => {
+		closeMermaidLightbox();
 	});
 };
 
@@ -675,13 +1001,536 @@ if (window.swup) {
 	document.addEventListener("swup:enable", setupMermaid);
 }
 
+let lastMermaidIsDark = document.documentElement.classList.contains("dark");
 const themeObserver = new MutationObserver((mutations) => {
 	for (const mutation of mutations) {
 		if (mutation.attributeName === "class") {
-			renderMermaidDiagrams();
+			const isDark = document.documentElement.classList.contains("dark");
+			if (isDark !== lastMermaidIsDark) {
+				lastMermaidIsDark = isDark;
+				renderMermaidDiagrams();
+			}
 			break;
 		}
 	}
 });
 themeObserver.observe(document.documentElement, { attributes: true });
+</script>
+
+<script>
+import { commentConfig } from "../config";
+
+function getGiscusTheme(): string {
+	if (!commentConfig.theme || commentConfig.theme === "preferred_color_scheme") {
+		return document.documentElement.classList.contains("dark") ? "dark" : "light";
+	}
+	return commentConfig.theme;
+}
+
+function loadGiscus() {
+	if (!commentConfig.enable) return;
+	const container = document.getElementById("giscus-container");
+	if (!container) return;
+
+	container.innerHTML = "";
+
+	const script = document.createElement("script");
+	script.src = "https://giscus.app/client.js";
+	script.async = true;
+	script.crossOrigin = "anonymous";
+	script.setAttribute("data-repo", commentConfig.repo);
+	script.setAttribute("data-repo-id", commentConfig.repoId);
+	script.setAttribute("data-category", commentConfig.category);
+	script.setAttribute("data-category-id", commentConfig.categoryId);
+	script.setAttribute("data-mapping", commentConfig.mapping ?? "pathname");
+	script.setAttribute("data-strict", commentConfig.strict ?? "0");
+	script.setAttribute("data-reactions-enabled", commentConfig.reactionsEnabled ?? "1");
+	script.setAttribute("data-emit-metadata", commentConfig.emitMetadata ?? "0");
+	script.setAttribute("data-input-position", commentConfig.inputPosition ?? "top");
+	script.setAttribute("data-theme", getGiscusTheme());
+	script.setAttribute("data-lang", commentConfig.lang ?? "zh-CN");
+	script.setAttribute("data-loading", commentConfig.loading ?? "lazy");
+	container.appendChild(script);
+}
+
+function syncGiscusTheme() {
+	const iframe = document.querySelector<HTMLIFrameElement>("iframe.giscus-frame");
+	if (!iframe?.contentWindow) return;
+	iframe.contentWindow.postMessage(
+		{ giscus: { setConfig: { theme: getGiscusTheme() } } },
+		"https://giscus.app",
+	);
+}
+
+loadGiscus();
+
+const setupGiscus = () => {
+	window.swup.hooks.on("page:view", () => {
+		loadGiscus();
+	});
+};
+
+if (window.swup) {
+	setupGiscus();
+} else {
+	document.addEventListener("swup:enable", setupGiscus);
+}
+
+let lastGiscusIsDark = document.documentElement.classList.contains("dark");
+const giscusThemeObserver = new MutationObserver((mutations) => {
+	for (const mutation of mutations) {
+		if (mutation.attributeName === "class") {
+			const isDark = document.documentElement.classList.contains("dark");
+			if (isDark !== lastGiscusIsDark) {
+				lastGiscusIsDark = isDark;
+				syncGiscusTheme();
+			}
+			break;
+		}
+	}
+});
+giscusThemeObserver.observe(document.documentElement, { attributes: true });
+</script>
+
+<script>
+import { analyticsConfig } from "../config";
+
+const VALID_COUNT_RE = /^\d[\d,]*$/;
+
+function readBridgeValue(id: string): string {
+	const text = document.getElementById(id)?.textContent?.trim() ?? "";
+	return VALID_COUNT_RE.test(text) ? text : "";
+}
+
+function syncVercountDisplays() {
+	const sitePv = readBridgeValue("vercount_value_site_pv");
+	const siteUv = readBridgeValue("vercount_value_site_uv");
+	const pagePv = readBridgeValue("vercount_value_page_pv");
+
+	if (sitePv) {
+		document.querySelectorAll('[data-vercount="site_pv"]').forEach((el) => {
+			el.textContent = sitePv;
+		});
+	}
+	if (siteUv) {
+		document.querySelectorAll('[data-vercount="site_uv"]').forEach((el) => {
+			el.textContent = siteUv;
+		});
+	}
+	if (sitePv && siteUv) {
+		document.querySelectorAll('[data-vercount-container="site"]').forEach((el) => {
+			el.classList.remove("hidden");
+		});
+	}
+	if (pagePv) {
+		document.querySelectorAll('[data-vercount="page_pv"]').forEach((el) => {
+			el.textContent = pagePv;
+		});
+		document.querySelectorAll('[data-vercount-container="page"]').forEach((el) => {
+			el.classList.remove("hidden");
+			el.classList.add("flex");
+		});
+	}
+}
+
+function resetPageVercount() {
+	const bridgePage = document.getElementById("vercount_value_page_pv");
+	if (bridgePage) {
+		bridgePage.textContent = "";
+	}
+	document.querySelectorAll('[data-vercount-container="page"]').forEach((el) => {
+		el.classList.add("hidden");
+		el.classList.remove("flex");
+	});
+}
+
+function reloadVercount() {
+	if (!analyticsConfig.vercount.enable) return;
+	resetPageVercount();
+
+	const prev = document.querySelector("script[data-vercount-script]");
+	if (prev) {
+		prev.remove();
+	}
+
+	const script = document.createElement("script");
+	script.src = "https://events.vercount.one/js";
+	script.async = true;
+	script.setAttribute("data-vercount-script", "true");
+	script.onerror = () => {
+		// 统计服务波动或被拦截时静默忽略，不影响页面阅读
+	};
+	document.head.appendChild(script);
+}
+
+if (analyticsConfig.vercount.enable) {
+	const bridge = document.getElementById("vercount-bridge");
+	if (bridge) {
+		const bridgeObserver = new MutationObserver(() => {
+			syncVercountDisplays();
+		});
+		bridgeObserver.observe(bridge, {
+			childList: true,
+			subtree: true,
+			characterData: true,
+		});
+	}
+
+	reloadVercount();
+
+	const setupVercount = () => {
+		window.swup.hooks.on("page:view", () => {
+			reloadVercount();
+		});
+	};
+	if (window.swup) {
+		setupVercount();
+	} else {
+		document.addEventListener("swup:enable", setupVercount);
+	}
+}
+</script>
+
+<script>
+const progressBar = document.getElementById("reading-progress-bar");
+let progressRaf = 0;
+
+function updateReadingProgress() {
+	progressRaf = 0;
+	if (!progressBar) return;
+	const postContainer = document.getElementById("post-container");
+	if (!postContainer) {
+		progressBar.style.width = "0%";
+		progressBar.style.opacity = "0";
+		return;
+	}
+
+	const scrollTop = window.scrollY || document.documentElement.scrollTop;
+	const docHeight =
+		document.documentElement.scrollHeight - document.documentElement.clientHeight;
+	const ratio = docHeight > 0 ? Math.min(1, Math.max(0, scrollTop / docHeight)) : 0;
+
+	progressBar.style.width = `${(ratio * 100).toFixed(2)}%`;
+	progressBar.style.opacity = scrollTop > 20 ? "1" : "0";
+	if (ratio >= 0.92) {
+		window.dispatchEvent(new CustomEvent("blog:post-read"));
+	}
+}
+
+function scheduleProgressUpdate() {
+	if (progressRaf) return;
+	progressRaf = window.requestAnimationFrame(updateReadingProgress);
+}
+
+window.addEventListener("scroll", scheduleProgressUpdate, { passive: true });
+window.addEventListener("resize", scheduleProgressUpdate, { passive: true });
+updateReadingProgress();
+
+const setupReadingProgress = () => {
+	window.swup.hooks.on("visit:start", () => {
+		if (progressBar) {
+			progressBar.style.width = "0%";
+			progressBar.style.opacity = "0";
+		}
+	});
+	window.swup.hooks.on("page:view", () => {
+		scheduleProgressUpdate();
+	});
+};
+if (window.swup) {
+	setupReadingProgress();
+} else {
+	document.addEventListener("swup:enable", setupReadingProgress);
+}
+</script>
+
+<script>
+document.addEventListener("click", (event) => {
+	const target = event.target as HTMLElement | null;
+	if (!target) return;
+
+	const launchBtn = target.closest<HTMLButtonElement>("[data-webgl-launch]");
+	if (launchBtn) {
+		const id = launchBtn.dataset.webglLaunch;
+		const src = launchBtn.dataset.webglSrc;
+		if (!id || !src) return;
+		const panel = document.querySelector<HTMLElement>(`[data-webgl-panel="${id}"]`);
+		const mount = document.querySelector<HTMLElement>(`[data-webgl-mount="${id}"]`);
+		if (!panel || !mount) return;
+
+		panel.classList.remove("hidden");
+		if (!mount.querySelector("iframe")) {
+			const iframe = document.createElement("iframe");
+			iframe.src = src;
+			iframe.title = `${id} WebGL 试玩`;
+			iframe.allow = "fullscreen; autoplay; gamepad";
+			iframe.allowFullscreen = true;
+			iframe.className = "w-full h-full border-0";
+			mount.appendChild(iframe);
+		}
+		panel.scrollIntoView({ behavior: "smooth", block: "center" });
+		return;
+	}
+
+	const closeBtn = target.closest<HTMLButtonElement>("[data-webgl-close]");
+	if (closeBtn) {
+		const id = closeBtn.dataset.webglClose;
+		if (!id) return;
+		const panel = document.querySelector<HTMLElement>(`[data-webgl-panel="${id}"]`);
+		const mount = document.querySelector<HTMLElement>(`[data-webgl-mount="${id}"]`);
+		if (mount) {
+			mount.innerHTML = "";
+		}
+		if (panel) {
+			panel.classList.add("hidden");
+		}
+		return;
+	}
+
+	const fsBtn = target.closest<HTMLButtonElement>("[data-webgl-fullscreen]");
+	if (fsBtn) {
+		const id = fsBtn.dataset.webglFullscreen;
+		if (!id) return;
+		const mount = document.querySelector<HTMLElement>(`[data-webgl-mount="${id}"]`);
+		if (mount && typeof mount.requestFullscreen === "function") {
+			mount.requestFullscreen().catch(() => {
+				// 浏览器拒绝全屏时静默忽略
+			});
+		}
+	}
+});
+</script>
+
+<script>
+import {
+	closeAchievementsModal,
+	openAchievementsModal,
+	syncAchievementBadges,
+	unlockAchievement,
+} from "../utils/achievements";
+import { DashDinoGame } from "../utils/dash-dino";
+
+let inlineDino: DashDinoGame | null = null;
+let modalDino: DashDinoGame | null = null;
+let dinoModalOverlay: HTMLDivElement | null = null;
+
+const dinoCallbacks = {
+	onDashThrough: () => {
+		unlockAchievement("dash_ace");
+	},
+	onScoreMilestone: (score: number) => {
+		if (score >= 300) {
+			unlockAchievement("dash_ace");
+		}
+	},
+};
+
+function destroyInlineDino() {
+	if (inlineDino) {
+		inlineDino.destroy();
+		inlineDino = null;
+	}
+}
+
+function closeDinoModal() {
+	if (modalDino) {
+		modalDino.destroy();
+		modalDino = null;
+	}
+	if (dinoModalOverlay) {
+		dinoModalOverlay.classList.add("hidden");
+		dinoModalOverlay.classList.remove("flex");
+		document.body.style.overflow = "";
+	}
+}
+
+function ensureDinoModal(): HTMLDivElement {
+	if (dinoModalOverlay) return dinoModalOverlay;
+
+	const overlay = document.createElement("div");
+	overlay.id = "dino-modal";
+	overlay.className =
+		"hidden fixed inset-0 z-[104] items-center justify-center p-4 bg-black/65 backdrop-blur-sm";
+	overlay.setAttribute("role", "dialog");
+	overlay.setAttribute("aria-modal", "true");
+	overlay.setAttribute("aria-label", "冲刺小恐龙彩蛋小游戏");
+
+	const panel = document.createElement("div");
+	panel.className =
+		"w-full max-w-2xl rounded-2xl bg-[var(--card-bg)] border border-black/10 dark:border-white/15 shadow-2xl overflow-hidden";
+
+	const header = document.createElement("div");
+	header.className =
+		"flex items-center justify-between gap-3 px-5 py-3.5 border-b border-dashed border-[var(--line-divider)]";
+
+	const titleWrap = document.createElement("div");
+	const title = document.createElement("h2");
+	title.className = "text-base font-bold text-90";
+	title.textContent = "冲刺小恐龙 · Dash Dino";
+	const subtitle = document.createElement("p");
+	subtitle.className = "text-xs text-50";
+	subtitle.textContent = "按 Shift / K 释放紫色残影冲刺，无敌穿障额外加分";
+	titleWrap.appendChild(title);
+	titleWrap.appendChild(subtitle);
+
+	const closeBtn = document.createElement("button");
+	closeBtn.type = "button";
+	closeBtn.setAttribute("aria-label", "关闭小游戏");
+	closeBtn.className =
+		"w-8 h-8 rounded-lg btn-regular flex items-center justify-center text-base font-bold cursor-pointer";
+	closeBtn.textContent = "×";
+	closeBtn.addEventListener("click", () => closeDinoModal());
+
+	header.appendChild(titleWrap);
+	header.appendChild(closeBtn);
+
+	const body = document.createElement("div");
+	body.setAttribute("data-dino-modal-mount", "true");
+	body.className = "p-4 sm:p-5";
+
+	panel.appendChild(header);
+	panel.appendChild(body);
+	overlay.appendChild(panel);
+	document.body.appendChild(overlay);
+
+	overlay.addEventListener("click", (e) => {
+		if (e.target === overlay) {
+			closeDinoModal();
+		}
+	});
+
+	document.addEventListener("keydown", (e) => {
+		if (e.key === "Escape" && !overlay.classList.contains("hidden")) {
+			closeDinoModal();
+		}
+	});
+
+	dinoModalOverlay = overlay;
+	return overlay;
+}
+
+function openDinoModal() {
+	if (inlineDino) return;
+	const overlay = ensureDinoModal();
+	const mount = overlay.querySelector<HTMLElement>("[data-dino-modal-mount]");
+	if (!mount) return;
+
+	if (modalDino) {
+		modalDino.destroy();
+		modalDino = null;
+	}
+	modalDino = new DashDinoGame(mount, dinoCallbacks);
+	overlay.classList.remove("hidden");
+	overlay.classList.add("flex");
+	document.body.style.overflow = "hidden";
+}
+
+function handleRouteEffects() {
+	destroyInlineDino();
+	syncAchievementBadges();
+
+	if (window.location.pathname.startsWith("/projects")) {
+		unlockAchievement("portfolio_scout");
+	}
+
+	const dino404Mount = document.getElementById("dino-404-mount");
+	if (dino404Mount) {
+		inlineDino = new DashDinoGame(dino404Mount, dinoCallbacks);
+		unlockAchievement("void_walker");
+	}
+}
+
+unlockAchievement("first_visit");
+handleRouteEffects();
+
+const setupInteractiveFeatures = () => {
+	window.swup.hooks.on("visit:start", () => {
+		destroyInlineDino();
+		closeDinoModal();
+		closeAchievementsModal();
+	});
+	window.swup.hooks.on("page:view", () => {
+		handleRouteEffects();
+	});
+};
+if (window.swup) {
+	setupInteractiveFeatures();
+} else {
+	document.addEventListener("swup:enable", setupInteractiveFeatures);
+}
+
+// 仅在真正切换明暗主题时解锁「昼夜行者」
+let lastAchIsDark = document.documentElement.classList.contains("dark");
+const achThemeObserver = new MutationObserver((mutations) => {
+	for (const mutation of mutations) {
+		if (mutation.attributeName === "class") {
+			const isDark = document.documentElement.classList.contains("dark");
+			if (isDark !== lastAchIsDark) {
+				lastAchIsDark = isDark;
+				unlockAchievement("night_owl");
+			}
+			break;
+		}
+	}
+});
+achThemeObserver.observe(document.documentElement, { attributes: true });
+
+window.addEventListener("blog:mermaid-zoom", () => {
+	unlockAchievement("arch_inspector");
+});
+window.addEventListener("blog:post-read", () => {
+	unlockAchievement("deep_reader");
+});
+
+// Konami 秘籍：↑↑↓↓←→←→BA
+const KONAMI_SEQ = [
+	"ArrowUp",
+	"ArrowUp",
+	"ArrowDown",
+	"ArrowDown",
+	"ArrowLeft",
+	"ArrowRight",
+	"ArrowLeft",
+	"ArrowRight",
+	"KeyB",
+	"KeyA",
+];
+let konamiIdx = 0;
+
+document.addEventListener("keydown", (e) => {
+	const target = e.target;
+	if (
+		target instanceof HTMLElement &&
+		(target.tagName === "INPUT" ||
+			target.tagName === "TEXTAREA" ||
+			target.tagName === "SELECT" ||
+			target.isContentEditable)
+	) {
+		return;
+	}
+
+	if (e.code === KONAMI_SEQ[konamiIdx]) {
+		konamiIdx++;
+		if (konamiIdx === KONAMI_SEQ.length) {
+			konamiIdx = 0;
+			unlockAchievement("konami_master");
+			openDinoModal();
+		}
+	} else {
+		konamiIdx = e.code === KONAMI_SEQ[0] ? 1 : 0;
+	}
+});
+
+document.addEventListener("click", (e) => {
+	const target = e.target as HTMLElement | null;
+	if (!target) return;
+
+	if (target.closest("[data-achievements-open]")) {
+		openAchievementsModal();
+		return;
+	}
+	if (target.closest("[data-dino-modal-open]")) {
+		openDinoModal();
+	}
+});
 </script>

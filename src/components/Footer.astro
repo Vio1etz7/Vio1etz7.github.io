@@ -1,5 +1,5 @@
 ---
-
+import { Icon } from "astro-icon/components";
 import { profileConfig } from "../config";
 import { url } from "../utils/url-utils";
 
@@ -17,5 +17,30 @@ const currentYear = new Date().getFullYear();
         Powered by
         <a class="transition link text-[var(--primary)] font-medium" target="_blank" href="https://astro.build">Astro</a> &
         <a class="transition link text-[var(--primary)] font-medium" target="_blank" href="https://github.com/saicaca/fuwari">Fuwari</a>
+        <div data-vercount-container="site" class="hidden mt-1 text-xs text-black/40 dark:text-white/40">
+            总访问 <span data-vercount="site_pv"></span> · 访客 <span data-vercount="site_uv"></span>
+        </div>
+        <div class="mt-2 flex items-center justify-center gap-2 text-xs text-black/40 dark:text-white/40">
+            <button
+                type="button"
+                data-achievements-open
+                class="inline-flex items-center gap-1 hover:text-[var(--primary)] transition cursor-pointer"
+                title="查看博客成就墙"
+            >
+                <Icon name="fa6-solid:trophy" class="text-[0.7rem]" />
+                <span>成就</span>
+                <span data-achievement-count class="font-mono">0/8</span>
+            </button>
+            <span>·</span>
+            <button
+                type="button"
+                data-dino-modal-open
+                class="inline-flex items-center justify-center hover:text-[var(--primary)] transition cursor-pointer"
+                aria-label="小游戏"
+                title="小游戏"
+            >
+                <Icon name="material-symbols:sports-esports-outline-rounded" class="text-base" />
+            </button>
+        </div>
     </div>
 </div>

@@ -105,6 +105,7 @@ export type BlogPostData = {
 	prevSlug?: string;
 	nextTitle?: string;
 	nextSlug?: string;
+	pinned?: boolean;
 };
 
 export type ExpressiveCodeConfig = {
@@ -125,4 +126,21 @@ export type CommentConfig = {
 	theme?: string;
 	lang?: string;
 	loading?: string;
+};
+
+export type SeoConfig = {
+	googleVerification?: string;
+	bingVerification?: string;
+	baiduVerification?: string;
+};
+
+export type AnalyticsConfig = {
+	vercount: {
+		enable: boolean;
+	};
+	umami: {
+		enable: boolean;
+		websiteId: string;
+		scriptUrl?: string;
+	};
 };
